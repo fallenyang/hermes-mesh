@@ -13,6 +13,15 @@ MACHINE="${MACHINE:-$(hostname)}"
 mkdir -p "$(dirname "$LOG")"
 
 log() { printf '[%s] %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+
+# One cycle at a time: a manual run landing on a timer tick rebases twice at
+# once and dies with "Cannot rebase onto multiple branches", leaving a repo
+# mid-rebase. The loser exits quietly -- the winner is already doing the work.
+exec 9>"$HERMES/.mesh-sync.lock"
+if ! flock -n 9; then
+    log "skipped: another mesh-sync cycle is running"
+    exit 0
+fi
 HEALTH="OK"
 CONFLICT_REPOS=""
 

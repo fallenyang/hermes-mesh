@@ -76,6 +76,82 @@ ssh B 'rm ~/.hermes/memories/ROUNDTRIP.md; ~/.hermes/bin/mesh-sync.sh'
 ~/.hermes/bin/mesh-sync.sh                      # deletion must propagate to A
 ```
 
+## Keeping it healthy: three changes after 2.0.0
+
+2.0.0 is correct and silent. Correct-and-silent is not the same as safe: every worker
+pushes to one branch on its own timer, so two machines editing the same file is the
+normal case, and the loser of that race aborts its rebase and stops pushing *without
+telling anyone*. A worker sat stranded for eleven days in 2026-12; the only trace was
+`"health":"CONFLICT"` inside its own heartbeat, which nothing read. Three changes:
+
+### 1. `*.md merge=union` in both data repos
+
+`.gitattributes` at the root of `~/.hermes/skills` and `~/.hermes/memories`:
+
+```
+*.md merge=union
+```
+
+Git's built-in union driver keeps both sides' changed hunks instead of refusing the
+merge. Reproduce the failure and the fix in a throwaway repo before trusting it: two
+branches append a different bullet to one `SKILL.md`, and `git merge` produces
+`CONFLICT (content)` without the attribute and a clean merge with both bullets with it.
+Knowledge files are append-mostly, so a duplicated bullet is cheap to prune while a
+stranded machine's work is not. The file travels with the repo, so committing it once
+arms every worker on its next pull — no rollout.
+
+### 2. `flock` around the cycle
+
+```bash
+exec 9>"$HERMES/.mesh-sync.lock"
+if ! flock -n 9; then
+    log "skipped: another mesh-sync cycle is running"
+    exit 0
+fi
+```
+
+A manual run landing on a timer tick rebases twice at once and dies with
+`fatal: Cannot rebase onto multiple branches`, leaving that repo mid-rebase. The
+second cycle now exits quietly: the first is already doing the work.
+
+### 3. `mesh-v2/mesh_fleet_health.py`: the watchdog
+
+Read-only, over SSH, against the hub's bare repos. Prints a line only for a machine in
+trouble and nothing at all when the fleet is fine, which is what lets it run as a Hermes
+`no_agent` cron job (`script`, every 6h) that delivers nothing on a healthy fleet:
+
+```
+MESH WARNING  Thinkpad-e16: health CONFLICT; skills e9c1baa never reached the hub (stranded since 2026-11-25)
+```
+
+It flags `health != OK`, a skills sha `git cat-file -t` does not resolve (the stranded
+case, dated by that machine's last commit on the hub), `>= 10` commits behind, and no
+heartbeat in 72 hours. The threshold matters: a worker on a `*/15` timer is routinely a
+commit or three behind mid-cycle, and alerting on that is how a watchdog gets ignored.
+The machine running the check is judged by its live `HEAD`, not by its heartbeat sha,
+because the heartbeat only refreshes in minute 0-4.
+
+Overrides: `MESH_HUB`, `MESH_STATE_GIT`, `MESH_SKILLS_GIT`.
+
+### Repairing a stranded worker without letting it improvise
+
+The only copy of its commits is on that machine, but the **merge** does not have to
+happen there:
+
+```bash
+# on the stranded machine
+cd ~/.hermes/skills
+git status --porcelain        # empty; a dirty tree means the cycle will commit it for you
+git fetch origin
+git branch mesh/$(hostname)-wip HEAD
+git push origin HEAD:refs/heads/mesh/$(hostname)-wip
+```
+
+Then on a machine whose skill tree is current, merge that branch into `main` and push;
+the stranded worker fast-forwards on its next cycle. Prefer this to pointing an agent at
+the stuck machine: its local copy of the operations skill is exactly as stale as its git
+history, so it would resolve conflicts from first principles and may pick a side.
+
 ## Operational notes
 
 - **Bare repos need `HEAD -> refs/heads/main`.** Otherwise `git clone` checks out

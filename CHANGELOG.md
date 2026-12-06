@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.1.0 — 2026-12-06
+
+Hardening for the failure that 2.0.0 handles correctly but reports to nobody: a worker
+that loses the push race conflicts, aborts its rebase, and then silently stops pushing
+while every other worker keeps logging `HEALTH: OK`.
+
+### Added
+- `mesh-v2/mesh_fleet_health.py`: read-only watchdog over the hub's bare repos. Prints a
+  line only for a machine whose heartbeat says `health != OK`, whose skills sha the hub
+  has never seen (stranded), that is `>= 10` commits behind, or that has been silent for
+  72h. Silent on a healthy fleet, so it runs as a `no_agent` cron job. Env overrides
+  `MESH_HUB`, `MESH_STATE_GIT`, `MESH_SKILLS_GIT`.
+- `mesh-v2/README.md`: why the union merge driver, the flock, and the watchdog exist, plus
+  the export-a-branch procedure for repairing a stranded worker from a current machine.
+
+### Changed
+- `mesh-v2/mesh-sync.sh`: `flock -n` on `$HERMES/.mesh-sync.lock` at the top of the cycle.
+  A manual run on a timer tick used to rebase twice at once and die with
+  `Cannot rebase onto multiple branches`; the second cycle now exits quietly.
+
+### Documented (data repos, not this one)
+- `.gitattributes` with `*.md merge=union` at the root of the skills and memory repos, so
+  two workers appending to the same `SKILL.md` merge instead of stranding the later one.
+
 ## 2.0.0 — 2026-11-18
 
 Architecture change: one copy of every file, git as the only transport.
