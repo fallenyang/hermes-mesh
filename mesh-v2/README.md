@@ -1,8 +1,9 @@
 # mesh-v2 — design notes and migration detail
 
-Install steps live in the [root README](../README.md). This file holds the parts
-worth keeping: why the 1.x engine failed, what the migration actually does, how to
-verify it, and how to get out.
+Joining a machine is `MESH_HUB=... ./mesh-v2/join-fleet.sh`; the [root
+README](../README.md) has the usage. This file holds the parts worth keeping: why
+the 1.x engine failed, what the migration actually does, how to verify it, and how
+to get out.
 
 ## Why the 1.x engine failed
 
@@ -31,7 +32,13 @@ Adding more guards to a mirror cannot fix a mirror. 2.x deletes it.
 
 ## What the migration does
 
-Per machine, in place, with no copying of content:
+`join-fleet.sh` covers a **new** machine: it clones the hub repos into
+`~/.hermes`, installs the loop, schedules it (cron, or a `Persistent=true`
+systemd timer for laptops) and runs one cycle. Idempotent, and an existing
+non-mesh `skills/` or `memories/` is moved to a timestamped backup, never deleted.
+
+An **existing** machine that already has skills worth keeping is migrated in
+place instead, with no copying of content:
 
 ```bash
 tar czf ~/pre-mesh-v2-$(date +%F).tar.gz -C ~/.hermes skills memories
@@ -76,7 +83,7 @@ ssh B 'rm ~/.hermes/memories/ROUNDTRIP.md; ~/.hermes/bin/mesh-sync.sh'
 ~/.hermes/bin/mesh-sync.sh                      # deletion must propagate to A
 ```
 
-## Keeping it healthy: three changes after 2.0.0
+## Keeping it healthy: four changes after 2.0.0
 
 2.0.0 is correct and silent. Correct-and-silent is not the same as safe: every worker
 pushes to one branch on its own timer, so two machines editing the same file is the
@@ -131,12 +138,30 @@ commit or three behind mid-cycle, and alerting on that is how a watchdog gets ig
 The machine running the check is judged by its live `HEAD`, not by its heartbeat sha,
 because the heartbeat only refreshes in minute 0-4.
 
-Overrides: `MESH_HUB`, `MESH_STATE_GIT`, `MESH_SKILLS_GIT`.
+Overrides: `MESH_HUB` (required), `MESH_STATE_GIT`, `MESH_SKILLS_GIT`.
+
+### 4. Conflicts are rescued, not stranded
+
+The loop used to abort on a conflict and simply stop pushing that repo. Now, on
+`CONFLICT`, it commits the worker's side to `mesh/<machine>-conflict-<ts>`, pushes
+that branch to the hub, and resets the worktree to `origin/main`. The work is
+preserved, the worker keeps syncing, and the conflict becomes a branch someone
+resolves when they get to it instead of a machine that silently rots.
+
+Two related hardenings in the same loop:
+
+- A leftover rebase/cherry-pick is aborted **before** committing. The old order
+  ran `git add -A && git commit` first, so unresolved conflict markers could be
+  committed into history.
+- The heartbeat is pushed immediately when health is not `OK` (not only in minute
+  0-4), and it records a `behind` count, so the watchdog sees a problem the hour
+  it happens.
 
 ### Repairing a stranded worker without letting it improvise
 
-The only copy of its commits is on that machine, but the **merge** does not have to
-happen there:
+A worker stranded before the rescue was rolled out still needs this: the only
+copy of its commits is on that machine, but the **merge** does not have to happen
+there:
 
 ```bash
 # on the stranded machine
