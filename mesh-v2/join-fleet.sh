@@ -88,6 +88,17 @@ join_repo skills   skills
 join_repo memories memory
 join_repo mesh-state state
 
+# A worker needs a git identity: without one, a pull that has to autostash dies
+# with "Committer identity unknown". Repo-local only, never global.
+for name in skills memories mesh-state; do
+    d="$HERMES/$name"
+    if [ -e "$d/.git" ] && ! git -C "$d" var GIT_COMMITTER_IDENT >/dev/null 2>&1; then
+        say "$name: setting repo-local git identity (Hermes Mesh)"
+        run git -C "$d" config user.name "Hermes Mesh"
+        run git -C "$d" config user.email mesh@localhost
+    fi
+done
+
 # 2. machine tag
 if [ -f "$HERMES/mesh.conf" ]; then
     say "mesh.conf: kept ($(grep '^MACHINE=' "$HERMES/mesh.conf" || echo 'no MACHINE'))"

@@ -192,6 +192,10 @@ history, so it would resolve conflicts from first principles and may pick a side
   memory write; the file looks like it "re-inflated by itself".
 - **Never carry secrets in the synced files.** A memory repo's history is permanent
   and replicated to every worker; scrub the history, do not just delete the line.
+- **A worker needs a git identity.** With no `user.name`/`user.email`, a pull that
+  has to autostash dies with `Committer identity unknown` and the worker stalls as
+  `HEALTH: WARN`. The loop passes its own identity to every commit and pull, and
+  `join-fleet.sh` sets a repo-local one as a fallback.
 
 ## Rollback
 

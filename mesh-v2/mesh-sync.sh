@@ -41,6 +41,8 @@ in_progress() {    # repo-dir -> 0 if a rebase/cherry-pick or unresolved conflic
     [ -e "$(git -C "$d" rev-parse --git-path rebase-merge 2>/dev/null)" ] && return 0
     [ -e "$(git -C "$d" rev-parse --git-path rebase-apply 2>/dev/null)" ] && return 0
     [ -e "$(git -C "$d" rev-parse --git-path CHERRY_PICK_HEAD 2>/dev/null)" ] && return 0
+    [ -e "$(git -C "$d" rev-parse --git-path MERGE_HEAD 2>/dev/null)" ] && return 0
+    [ -e "$(git -C "$d" rev-parse --git-path REVERT_HEAD 2>/dev/null)" ] && return 0
     [ -n "$(git -C "$d" ls-files -u 2>/dev/null)" ] && return 0
     return 1
 }
@@ -75,7 +77,7 @@ pull_rebase() {    # repo-dir -> 0 ok, 1 conflict, 2 network/other
     git -C "$d" rebase --abort 2>/dev/null || true
     git -C "$d" cherry-pick --abort 2>/dev/null || true
     for i in 1 2 3; do
-        if git -C "$d" pull --rebase --autostash -q origin main 2>>"$LOG"; then
+        if git -C "$d" "${GITID[@]}" pull --rebase --autostash -q origin main 2>>"$LOG"; then
             return 0
         fi
         if [ -n "$(git -C "$d" ls-files -u 2>/dev/null)" ]; then
