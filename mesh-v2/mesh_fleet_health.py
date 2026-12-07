@@ -18,12 +18,11 @@ Silence means the fleet is fine, which is what makes it usable as a `no_agent`
 Hermes cron job (`script` this file, empty stdout sends nothing). Exit is always 0:
 an alert is the output, not a failure.
 
-Configuration is by environment variable, with the fleet's current values as
-defaults:
+Configuration is by environment variable:
 
-  MESH_HUB        ssh target of the hub          (ubuntu@165.1.79.185)
-  MESH_STATE_GIT  hub path to hermes-state.git   (/home/ubuntu/git/hermes-state.git)
-  MESH_SKILLS_GIT hub path to hermes-skills.git  (/home/ubuntu/git/hermes-skills.git)
+  MESH_HUB        ssh target of the hub          (required, e.g. ubuntu@hub-host)
+  MESH_STATE_GIT  hub path to hermes-state.git   (default: git/hermes-state.git)
+  MESH_SKILLS_GIT hub path to hermes-skills.git  (default: git/hermes-skills.git)
 
 Read-only: it runs `git cat-file`, `rev-list`, `log` and `show` against the bare
 repos over SSH. It never fetches, pushes or writes.
@@ -36,9 +35,9 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-HUB = os.environ.get("MESH_HUB", "ubuntu@165.1.79.185")
-STATE_DIR = os.environ.get("MESH_STATE_GIT", "/home/ubuntu/git/hermes-state.git")
-SKILLS_DIR = os.environ.get("MESH_SKILLS_GIT", "/home/ubuntu/git/hermes-skills.git")
+HUB = os.environ.get("MESH_HUB", "")
+STATE_DIR = os.environ.get("MESH_STATE_GIT", "git/hermes-state.git")
+SKILLS_DIR = os.environ.get("MESH_SKILLS_GIT", "git/hermes-skills.git")
 
 # A laptop that sleeps is normal, not a fault: only a machine that has been gone
 # for three days is worth a message.
@@ -47,11 +46,10 @@ STALE_HOURS = 72
 # this, "behind" is the timer working, not a worker falling out of the fleet.
 BEHIND_ALERT = 10
 
-SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", HUB]
-
-
 def ssh(cmd, timeout=60):
-    return subprocess.run(SSH + [cmd], capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", HUB, cmd],
+        capture_output=True, text=True, timeout=timeout)
 
 
 def gitdir(path, *args, timeout=60):
@@ -95,6 +93,9 @@ def last_push(machine):
 
 
 def main():
+    if not HUB:
+        print("MESH WARNING  mesh-fleet-health: MESH_HUB is not set")
+        return 0
     try:
         states = machines()
         tip = hub_tip()

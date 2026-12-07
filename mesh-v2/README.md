@@ -121,7 +121,7 @@ trouble and nothing at all when the fleet is fine, which is what lets it run as 
 `no_agent` cron job (`script`, every 6h) that delivers nothing on a healthy fleet:
 
 ```
-MESH WARNING  Thinkpad-e16: health CONFLICT; skills e9c1baa never reached the hub (stranded since 2026-11-25)
+MESH WARNING  laptop-a: health CONFLICT; skills e9c1baa never reached the hub (stranded since 2026-11-25)
 ```
 
 It flags `health != OK`, a skills sha `git cat-file -t` does not resolve (the stranded
