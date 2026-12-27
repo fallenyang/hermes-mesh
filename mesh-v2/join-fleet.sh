@@ -84,9 +84,9 @@ join_repo() {  # name remote-name
     say "$name: cloning $remote"
     run git clone -q "$remote" "$target"
 }
-join_repo skills   skills
-join_repo memories memory
-join_repo mesh-state state
+join_repo skills     hermes-skills
+join_repo memories   hermes-memory
+join_repo mesh-state hermes-state
 
 # A worker needs a git identity: without one, a pull that has to autostash dies
 # with "Committer identity unknown". Repo-local only, never global.
@@ -136,7 +136,7 @@ case "$SCHEDULER" in
     else
         say "schedule: cron every 15 min"
         if [ "$DRY" = 1 ]; then say "would: crontab += $CRON_LINE"; else
-            ( crontab -l 2>/dev/null; echo "$CRON_LINE" ) | crontab -
+            ( crontab -l 2>/dev/null || true; echo "$CRON_LINE" ) | crontab -
         fi
     fi ;;
   systemd)
