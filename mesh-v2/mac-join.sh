@@ -6,9 +6,11 @@ MESH_HUB="${MESH_HUB:-ubuntu@165.1.79.185}"
 MACHINE="${MACHINE:-MacBook-Air}"
 HERMES="${HERMES_HOME:-$HOME/.hermes}"
 mkdir -p "$HOME/mesh-v2" "$HOME/Library/LaunchAgents" "$HERMES/bin" "$HERMES/logs"
+# </dev/null on every stdin reader: when this script is piped (ssh ... | bash),
+# ssh/scp would otherwise eat the rest of the script from stdin.
 scp -q -o StrictHostKeyChecking=accept-new "$MESH_HUB:hermes/mesh-deploy/join-fleet.sh" \
-    "$MESH_HUB:hermes/mesh-deploy/mesh-sync.sh" "$HOME/mesh-v2/"
-MESH_HUB="$MESH_HUB" bash "$HOME/mesh-v2/join-fleet.sh" --machine "$MACHINE" --scheduler none
+    "$MESH_HUB:hermes/mesh-deploy/mesh-sync.sh" "$HOME/mesh-v2/" </dev/null
+MESH_HUB="$MESH_HUB" bash "$HOME/mesh-v2/join-fleet.sh" --machine "$MACHINE" --scheduler none </dev/null
 PLIST="$HOME/Library/LaunchAgents/com.hermes.mesh-sync.plist"
 printf '%s\n' \
     '<?xml version="1.0" encoding="UTF-8"?>' \
