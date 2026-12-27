@@ -55,7 +55,8 @@ non-mesh `skills/` or `memories/` directory is moved aside (never deleted).
 Options:
 
 ```bash
---scheduler systemd   # laptops: the timer catches up after suspend
+--scheduler auto      # default: launchd LaunchAgent on macOS, cron on Linux
+--scheduler systemd   # Linux laptops: the timer catches up after suspend
 --machine NAME        # default: hostname
 --hub-git PATH        # bare repos on the hub (default: git, i.e. ~/git)
 --dry-run             # show what would happen

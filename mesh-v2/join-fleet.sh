@@ -10,8 +10,10 @@
 #
 # Options:
 #   --machine NAME        machine tag (default: hostname)
-#   --scheduler cron|systemd|none   (default: cron; use systemd on laptops,
-#                          its timer catches up after suspend)
+#   --scheduler auto|cron|systemd|darwin|none
+#                          auto (default): LaunchAgent on macOS, cron on Linux;
+#                          use systemd on Linux laptops, its timer catches up
+#                          after suspend
 #   --hub-git PATH        path of the bare repos on the hub
 #                         (default: git, relative to the hub user's home)
 #   --no-run              do not run a sync cycle at the end
@@ -25,7 +27,7 @@ set -euo pipefail
 HERMES="${HERMES_HOME:-$HOME/.hermes}"
 MACHINE="${MACHINE:-$(hostname)}"
 HUB_GIT="${HUB_GIT:-git}"
-SCHEDULER="cron"
+SCHEDULER="auto"
 RUN=1
 DRY=0
 TARGET="$(hostname)"
@@ -49,7 +51,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-case "$SCHEDULER" in cron|systemd|none) ;; *) die "--scheduler must be cron, systemd or none" ;; esac
+case "$SCHEDULER" in auto|cron|systemd|darwin|none) ;; *) die "--scheduler must be auto, cron, systemd, darwin or none" ;; esac
+if [ "$SCHEDULER" = auto ]; then
+    if [ "$(uname -s)" = Darwin ]; then SCHEDULER=darwin; else SCHEDULER=cron; fi
+fi
 [ -n "${MESH_HUB:-}" ] || die "set MESH_HUB (e.g. MESH_HUB=ubuntu@hub-host) or pass a local hub dir"
 
 if [ -d "$MESH_HUB" ]; then
@@ -58,7 +63,7 @@ if [ -d "$MESH_HUB" ]; then
 else
     REMOTE_BASE="${MESH_HUB}:${HUB_GIT}"
     say "hub: $REMOTE_BASE (ssh)"
-    if ! ssh -o BatchMode=yes -o ConnectTimeout=10 "$MESH_HUB" true 2>/dev/null; then
+    if ! ssh -o BatchMode=yes -o ConnectTimeout=10 "$MESH_HUB" true </dev/null 2>/dev/null; then
         die "cannot ssh to $MESH_HUB. Put this machine's key on the hub first:
       ssh-copy-id $MESH_HUB        # or append ~/.ssh/id_ed25519.pub to the hub's authorized_keys"
     fi
@@ -82,7 +87,7 @@ join_repo() {  # name remote-name
         run mv "$target" "$bak"
     fi
     say "$name: cloning $remote"
-    run git clone -q "$remote" "$target"
+    run git clone -q "$remote" "$target" </dev/null
 }
 join_repo skills     hermes-skills
 join_repo memories   hermes-memory
@@ -108,11 +113,20 @@ else
 fi
 
 # 3. the loop itself
-SRC="$(cd "$(dirname "$0")" && pwd)/mesh-sync.sh"
+SRC="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/mesh-sync.sh"
+if [ ! -f "$SRC" ] && [ "$DRY" = 0 ] && [ ! -d "${MESH_HUB:-}" ]; then
+    # Script piped straight to bash (no file next to it): fetch the loop from
+    # the hub's deploy dir. </dev/null keeps ssh from eating a piped script.
+    SRC="$HERMES/bin/mesh-sync.sh.hub"
+    say "mesh-sync.sh: not next to this script; fetching from $MESH_HUB"
+    mkdir -p "$HERMES/bin"
+    scp -q "$MESH_HUB:hermes/mesh-deploy/mesh-sync.sh" "$SRC" </dev/null
+fi
 [ -f "$SRC" ] || die "mesh-sync.sh not found next to this script ($SRC)"
 say "install: $SRC -> $HERMES/bin/mesh-sync.sh"
 run mkdir -p "$HERMES/bin"
 run install -m 755 "$SRC" "$HERMES/bin/mesh-sync.sh"
+case "$SRC" in *.hub) [ "$DRY" = 1 ] || rm -f "$SRC" ;; esac
 
 # 4. schedule exactly one way
 CRON_LINE="*/15 * * * * $HERMES/bin/mesh-sync.sh >/dev/null 2>&1"
@@ -168,13 +182,35 @@ EOF
         systemctl --user enable --now mesh-sync.timer
         loginctl enable-linger "$USER" 2>/dev/null || warn "could not enable-linger (timer stops when you log out)"
     fi ;;
+  darwin)
+    cron_remove
+    PLIST="$HOME/Library/LaunchAgents/com.hermes.mesh-sync.plist"
+    say "schedule: launchd LaunchAgent (every 15 min, catches up after sleep)"
+    if [ "$DRY" = 1 ]; then say "would write $PLIST and bootstrap gui/$(id -u)"; else
+        mkdir -p "$(dirname "$PLIST")"
+        printf '%s\n' \
+            '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+            '<plist version="1.0"><dict>' \
+            '<key>Label</key><string>com.hermes.mesh-sync</string>' \
+            "<key>ProgramArguments</key><array><string>/bin/bash</string><string>$HERMES/bin/mesh-sync.sh</string></array>" \
+            '<key>StartInterval</key><integer>900</integer>' \
+            "<key>StandardOutPath</key><string>$HERMES/logs/mesh-sync.launchd.log</string>" \
+            "<key>StandardErrorPath</key><string>$HERMES/logs/mesh-sync.launchd.log</string>" \
+            '</dict></plist>' >"$PLIST"
+        plutil -lint "$PLIST"
+        launchctl bootout "gui/$(id -u)/com.hermes.mesh-sync" 2>/dev/null || true
+        launchctl bootstrap "gui/$(id -u)" "$PLIST"
+        # no kickstart: step 5 runs one cycle synchronously, and macOS has no
+        # flock, so firing the agent at the same time would race the rebase
+    fi ;;
   none) say "schedule: skipped" ;;
 esac
 
 # 5. one cycle, so the result is visible now
 if [ "$RUN" = 1 ] && [ "$DRY" = 0 ]; then
     say "running one sync cycle..."
-    "$HERMES/bin/mesh-sync.sh" || true
+    "$HERMES/bin/mesh-sync.sh" </dev/null || true
     tail -3 "$HERMES/logs/mesh-sync.log" 2>/dev/null || true
 fi
 

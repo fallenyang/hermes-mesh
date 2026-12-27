@@ -33,8 +33,8 @@ Adding more guards to a mirror cannot fix a mirror. 2.x deletes it.
 ## What the migration does
 
 `join-fleet.sh` covers a **new** machine: it clones the hub repos into
-`~/.hermes`, installs the loop, schedules it (cron, or a `Persistent=true`
-systemd timer for laptops) and runs one cycle. Idempotent, and an existing
+`~/.hermes`, installs the loop, schedules it (cron, a `Persistent=true` systemd timer
+on Linux laptops, or a launchd LaunchAgent on macOS) and runs one cycle. Idempotent, and an existing
 non-mesh `skills/` or `memories/` is moved to a timestamped backup, never deleted.
 
 An **existing** machine that already has skills worth keeping is migrated in
