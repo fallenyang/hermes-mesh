@@ -159,7 +159,7 @@ if [ -e "$STATE/.git" ] && { [ "$(date +%M)" -lt 5 ] || [ "$HEALTH" != "OK" ]; }
     BEHIND=$(git -C "$HERMES/skills" rev-list --count HEAD..origin/main 2>/dev/null || echo -1)
     git -C "$STATE" checkout -q -B "$MB" 2>/dev/null || true
     printf '{"machine":"%s","hostname":"%s","ts":"%s","skills":"%s","behind":%s,"health":"%s"}\n' \
-        "$MACHINE" "$(hostname)" "$(date -Iseconds)" "$HEAD_SHA" "$BEHIND" "$HEALTH" \
+        "$MACHINE" "$(hostname)" "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$HEAD_SHA" "$BEHIND" "$HEALTH" \
         >"$STATE/$(hostname).json"
     git -C "$STATE" add -A
     git -C "$STATE" "${GITID[@]}" \
